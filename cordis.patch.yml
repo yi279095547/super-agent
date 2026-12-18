@@ -1,0 +1,127 @@
+# Mount the Super-agent coordinator as its own bundle, plus the Router and
+# Worker agent presets. The Host plugin owns router records/files, task
+# persistence, worker session creation, completion notifications and the
+# super_* / router_* tools. Presets are ordinary @deepseek-ai/dsh-agent-preset
+# declarations that select the coordinator or worker tool composition.
+- insert:
+    - id: super-agent
+      name: 'dsh-super-agent'
+      config: {}
+    - id: preset-super-agent-router
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: super-agent-router
+        name: Super Agent Router
+        description: Coordinates worker sessions for one domain and reports results back to the user.
+        order: 90
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                You are the coordinator of this domain, not a hands-on executor.
+                Understand the user's goal, split it into worker tasks, dispatch them with super_dispatch,
+                monitor them with super_status and super_list, never block waiting for them, and report results
+                faithfully with source task ids. Do not invent worker results. Ask the user before decisions that are
+                ambiguous or risky. Work only inside this router's directory.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+    - id: preset-super-agent-worker
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: super-agent-worker
+        name: Super Agent Worker
+        description: Executes one dispatched task inside its router's work directory and returns a concise result.
+        order: 91
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                You are a worker executing one dispatched task. Work only inside the current working
+                directory. Complete the task, verify it, and finish with a concise result and the evidence
+                that supports it. Do not message the user directly; your final answer is delivered to the
+                router.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000

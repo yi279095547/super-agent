@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Super Agent",
+    "description": "Coordinate Router sessions that dispatch, monitor and collect results from Worker sessions, with a dedicated work directory per Router."
+  }
+}

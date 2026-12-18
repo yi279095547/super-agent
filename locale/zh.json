@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Super Agent",
+    "description": "协调 Router 会话：为每个 Router 分配独立工作目录，派发、监控 Worker 会话，并把结果回报给发起 Router。"
+  }
+}
