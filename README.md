@@ -28,6 +28,7 @@ DeepSeek Harness 的 **Super Agent** 插件：把普通会话变成 Router，由
 - **自然语言任务引用**：所有任务工具都接受精确 id、唯一 id 前缀、标题片段，以及 `latest` / `running` 等别名；多个匹配时返回候选，不猜测。
 - **Router 补充指令生效**：Router 的 `instructions` 字段会在每一步按原样注入 Router 的系统提示词，所以汇报格式、关注范围等长期规则会真正起作用。
 - **完成通知与策略**：默认在任务进入终态（完成、失败、取消）时通知 Router；支持 `all`、`attention-only`、`silent` 三种策略、按任务关闭通知和去抖。Router 不在线时会尝试按需恢复其会话，未送达的通知会保留到 Router 再次在线。
+- **Worker 模型继承**：Worker 启动时复制 Router 当前有效的模型选择，并在 `super_send` / `super_restore` 投递前重新同步；默认情况下运行中的 Worker 不会中途切换模型，因此 Router 因限流换模型后，重试会使用新模型。Router 的 `syncWorkerModelWhileRunning`（默认 `false`）开启后，Router 切换模型会立即同步到所有存活 Worker（包括正在运行的）。
 - **Worker 权限继承**：Worker 启动或恢复时复制 Router 的有效沙箱模式与匹配的审批策略，之后 Router 权限变化也会同步到存活 Worker。
 - **权限审批桥接**：Worker 遇到沙箱不允许的工具调用时，请求会被挂起并通知所属 Router；Router 通过 `super_permission` 把真实请求展示给用户，用户批准只对当次操作生效，插件不会自动批准。
 - **Router 工具边界**：默认只允许 Router 调用协调工具，并通过全局 `tools.guard()` 拒绝其他工具；`allowDirectExecution` 可按 Router 显式放开。
@@ -59,8 +60,15 @@ DeepSeek Harness 的 **Super Agent** 插件：把普通会话变成 Router，由
 - Router 是普通 DSH 会话，插件用 `session_index` 把会话 id 映射到 `routerId`，因此一个会话最多绑定一个 Router。
 - 绑定已有会话时保留其 preset；从 Web "创建"页全新创建的 Router 会话使用 `super-agent-router` preset。
 - Worker 由插件创建，默认使用 `super-agent-worker` preset。任务的 `agentPreset`、Router 的 `defaults.agentPreset` 可以覆盖默认值。
-- Worker 默认使用 Router 会话的模型选项，其次使用 DSH 的全局默认模型；Router 记录中的 `defaults` 支持 `provider`、`model`、`reasoningEffort`，但当前 UI 与命令未暴露这些字段。
+- Worker 默认继承 Router 当前有效的模型选择（`provider`、`model`、`reasoningEffort`），Router 没有选择时使用 DSH 的全局默认模型；Router 记录中的 `defaults` 支持 `provider`、`model`、`reasoningEffort`，但当前 UI 与命令未暴露这些字段。
 - 任务记录以 `routerId` 作为归属键；工具调用以调用方会话解析出的 Router 为准，一个 Router 不能读取或修改另一个 Router 的任务。
+
+#### Router 模型
+
+- Router 切换模型会写入会话的 `model/selection` 事件。插件监听该事件，让 Worker 使用 Router 的新模型，而不是创建 Worker 时固定在 Worker 会话里的旧模型。
+- 默认情况下，Worker 只在**新派发**或**重试**时同步 Router 的当前模型：创建 Worker 时继承一次，`super_send` / `super_restore` 投递前再同步一次。正在执行的 Worker 不会被中途切换，因此 Router 因限流换模型后，下一次重试会使用新模型。
+- Router 的 `syncWorkerModelWhileRunning`（默认 `false`）开启后，Router 切换模型会立即同步到所有存活 Worker，包括正在运行的 Worker。可通过编辑页复选框、`/router update syncWorkerModelWhileRunning true`、`router_update` 或 `PATCH /api/super-agent/router` 设置。
+- 同步通过 `agent.model.select` 写入 Worker 会话的持久化 `model/selection` 事件，因此 Worker 恢复后仍使用同步后的模型。
 
 #### 任务生命周期
 
@@ -158,6 +166,7 @@ Host 插件的全局配置位于 profile 的 `cordis.patch.yml`：
 | `notifyMode` | `all` | `all`：所有终态都通知；`attention-only`：只通知失败/取消（不通知 `done`）；`silent`：不通知。 |
 | `notifyDebounceMs` | 全局默认值 | Router 级通知去抖，允许 0–600000；通过 `router_update` 工具设置。 |
 | `allowDirectExecution` | `false` | 是否允许 Router 直接调用执行类工具。 |
+| `syncWorkerModelWhileRunning` | `false` | 是否把 Router 的模型切换立即同步到所有存活 Worker（包括正在运行的）。 |
 
 - Web 的 `sidebarEntry` 设置（`auto` / `show` / `hide`）保存在同一 storage domain 的 global 区域，默认 `auto`。
 - Router 的 `workspaceRoot`、`routerDir` 由创建时会话的 cwd 推导，之后不变。
@@ -178,7 +187,7 @@ Host 插件的全局配置位于 profile 的 `cordis.patch.yml`：
 /router new [routerId] [name...]      # 把当前会话原地设为 Router；id 默认随机 UUID
 /router list                          # 列出 Router：id、名称、会话 id、目录
 /router info                          # 输出当前 Router 记录
-/router update <field> <value>        # 修改 name / scope / instructions / notifyMode / allowDirectExecution
+/router update <field> <value>        # 修改 name / scope / instructions / notifyMode / allowDirectExecution / syncWorkerModelWhileRunning
 ```
 
 示例：
@@ -191,6 +200,7 @@ Host 插件的全局配置位于 profile 的 `cordis.patch.yml`：
 /router update instructions 汇报时先给结论，再列证据；失败必须说明原因。
 /router update notifyMode attention-only
 /router update allowDirectExecution true
+/router update syncWorkerModelWhileRunning true
 ```
 
 Web 入口：
@@ -248,8 +258,8 @@ Router 收到 Worker 的完成通知后，会带任务 id、标题和摘要，�
 | `super_archive` | `taskId` | 归档任务而不删除；运行中的 Worker 会先被停止，任务记录与 Worker 会话保留。 |
 | `super_restore` | `taskId`、`message` | 恢复归档任务或已结束任务；有 Worker 会话时恢复同一个会话（保留历史），可附带一条指令。归档时尚未创建 Worker 的任务会重新排队并创建 Worker。 |
 | `super_permission` | `taskId` 或 `approvalId`、`timeoutMs` | 把某个待处理 Worker 权限请求原样展示给用户，并等待用户的一次性决定。默认等待 300000 ms，范围 1000–600000 ms。 |
-| `router_info` | 无 | 读取当前 Router 配置（id、名称、范围、指令、默认值、目录、`allowDirectExecution`）。 |
-| `router_update` | `name`、`scope`、`instructions`、`notifyMode`、`notifyDebounceMs`、`allowDirectExecution` | 修改当前 Router；`routerDir` 永远不变。 |
+| `router_info` | 无 | 读取当前 Router 配置（id、名称、范围、指令、默认值、目录、`allowDirectExecution`、`syncWorkerModelWhileRunning`）。 |
+| `router_update` | `name`、`scope`、`instructions`、`notifyMode`、`notifyDebounceMs`、`allowDirectExecution`、`syncWorkerModelWhileRunning` | 修改当前 Router；`routerDir` 永远不变。 |
 
 `super_list` 的 `status` 是精确匹配；`query` 对标题和任务 id 做不区分大小写的子串匹配。
 
@@ -450,6 +460,7 @@ The plugin consists of a Host entry (`lib/index.js`) and a Web client (`client.j
 - **Natural-language task references**: every task tool accepts an exact id, a unique id prefix, a title fragment, and aliases such as `latest` / `running`. Ambiguous references return candidates instead of guessing.
 - **Router instructions are applied**: the Router's `instructions` field is injected verbatim into its system prompt at every step, so reporting format and focus rules actually govern behavior.
 - **Completion notices and policies**: terminal tasks notify the Router by default; policies are `all`, `attention-only` and `silent`, with per-task opt-out and debouncing. If the Router is offline the plugin tries to resume it; undelivered notices are retried when the Router is live again.
+- **Worker model inheritance**: a Worker starts with its Router's current effective model selection and re-syncs before `super_send` / `super_restore` delivery. By default a running Worker keeps its model, so a rate-limited Worker's retry picks up the Router's new model without mid-turn switching. When the Router's `syncWorkerModelWhileRunning` (default `false`) is enabled, Router model switches are mirrored immediately onto every live Worker, including running ones.
 - **Worker permission inheritance**: a Worker copies its Router's effective sandbox mode and matching approval policy at start/resume, and later Router permission changes are mirrored onto live Workers.
 - **Permission approval bridge**: when a Worker hits a tool operation its sandbox disallows, the request is held and the owning Router is notified. The Router calls `super_permission` to present the exact request to the user; approval is one-shot and never automatic.
 - **Router tool boundary**: by default a Router may call only coordination tools, and a global `tools.guard()` rejects other tools. `allowDirectExecution` opts a Router out explicitly.
@@ -481,8 +492,15 @@ The plugin consists of a Host entry (`lib/index.js`) and a Web client (`client.j
 - A Router is an ordinary DSH session. The plugin maps session ids to `routerId` in `session_index`, so one session is bound to at most one Router.
 - Binding an existing session preserves its preset. A new Router session created from the Web **Create** tab uses the `super-agent-router` preset.
 - Workers are created by the plugin and default to the `super-agent-worker` preset. A task's `agentPreset` and the Router's `defaults.agentPreset` can override it.
-- Workers use the Router session's model options by default, then DSH's global default model. Router-record `defaults` supports `provider`, `model` and `reasoningEffort`, but the current UI and commands do not expose those fields.
+- Workers inherit the Router's current effective model selection (`provider`, `model`, `reasoningEffort`) by default, falling back to DSH's global default model when the Router has no selection. Router-record `defaults` supports `provider`, `model` and `reasoningEffort`, but the current UI and commands do not expose those fields.
 - Tasks are owned by `routerId`. A tool call resolves its Router from the calling session, and a Router cannot read or mutate another Router's tasks.
+
+#### Router model
+
+- A Router model switch writes a `model/selection` event to the Router session. The plugin listens for it so Workers follow the Router's new model instead of staying pinned to the model recorded when they were created.
+- By default, a Worker syncs the Router's current model only when it is **newly dispatched** or **retried**: once when created, again before `super_send` / `super_restore` delivery. A Worker in the middle of a turn is not switched, so after a Router switches models because of a rate limit the next retry uses the new model.
+- With the Router's `syncWorkerModelWhileRunning` (default `false`) enabled, a Router model switch is mirrored immediately onto every live Worker, including running ones. Set it with the edit-page checkbox, `/router update syncWorkerModelWhileRunning true`, `router_update`, or `PATCH /api/super-agent/router`.
+- Syncing calls `agent.model.select`, which records a durable `model/selection` event on the Worker session, so a resumed Worker keeps the synced model.
 
 #### Task lifecycle
 
@@ -580,6 +598,7 @@ Each Router record has its own fields:
 | `notifyMode` | `all` | `all`: notify on every terminal state; `attention-only`: notify only on failure/cancellation (not `done`); `silent`: never notify. |
 | `notifyDebounceMs` | global default | Router-level debounce, 0–600000; set with the `router_update` tool. |
 | `allowDirectExecution` | `false` | Whether this Router may call execution tools directly. |
+| `syncWorkerModelWhileRunning` | `false` | Whether Router model switches are mirrored immediately onto every live Worker, including running ones. |
 
 - The Web `sidebarEntry` setting (`auto` / `show` / `hide`) is stored in the same storage domain's global area; default `auto`.
 - A Router's `workspaceRoot` and `routerDir` are derived from the creating session's cwd and never change.
@@ -600,7 +619,7 @@ Slash commands (run in the current session):
 /router new [routerId] [name...]      # bind the current session as a Router in place; random UUID by default
 /router list                          # list Routers: id, name, session id, directory
 /router info                          # print the current Router record
-/router update <field> <value>        # change name / scope / instructions / notifyMode / allowDirectExecution
+/router update <field> <value>        # change name / scope / instructions / notifyMode / allowDirectExecution / syncWorkerModelWhileRunning
 ```
 
 Examples:
@@ -613,6 +632,7 @@ Examples:
 /router update instructions Lead with the conclusion, then the evidence; failures must explain the cause.
 /router update notifyMode attention-only
 /router update allowDirectExecution true
+/router update syncWorkerModelWhileRunning true
 ```
 
 Web entry points:
@@ -670,8 +690,8 @@ These tools are visible only in Router sessions:
 | `super_archive` | `taskId` | Archive without deleting; a running Worker is stopped, but the task record and Worker session are kept. |
 | `super_restore` | `taskId`, `message` | Restore an archived or finished task. With a Worker session, the same session is resumed with its history, optionally with an instruction. A task archived before any Worker started is requeued and gets a new Worker. |
 | `super_permission` | `taskId` or `approvalId`, `timeoutMs` | Present a pending Worker permission request to the user exactly as asked and wait for a one-shot decision. Default wait is 300000 ms; range 1000–600000 ms. |
-| `router_info` | none | Read the current Router configuration (id, name, scope, instructions, defaults, directory, `allowDirectExecution`). |
-| `router_update` | `name`, `scope`, `instructions`, `notifyMode`, `notifyDebounceMs`, `allowDirectExecution` | Update the current Router; `routerDir` never changes. |
+| `router_info` | none | Read the current Router configuration (id, name, scope, instructions, defaults, directory, `allowDirectExecution`, `syncWorkerModelWhileRunning`). |
+| `router_update` | `name`, `scope`, `instructions`, `notifyMode`, `notifyDebounceMs`, `allowDirectExecution`, `syncWorkerModelWhileRunning` | Update the current Router; `routerDir` never changes. |
 
 `super_list`'s `status` is an exact match; `query` is a case-insensitive substring match against title and task id.
 

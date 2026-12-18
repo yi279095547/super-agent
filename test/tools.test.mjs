@@ -119,6 +119,10 @@ test('super_* tools accept a Router with allowDirectExecution and expose it via 
     assertLossless(info)
     assertLossless(result)
     await registered.get('router_update').definition.execute({ allowDirectExecution: true }, { agent: routerAgent })
+    const updated = await registered.get('router_update').definition.execute(
+      { syncWorkerModelWhileRunning: true }, { agent: routerAgent },
+    )
+    assert.equal(updated.syncWorkerModelWhileRunning, true)
     const infoDirect = await registered.get('router_info').definition.execute({}, { agent: routerAgent })
     assert.equal(infoDirect.allowDirectExecution, true)
     assertLossless(infoDirect)

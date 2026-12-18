@@ -81,14 +81,22 @@
 8. On Host restart, tasks whose Worker is not live are marked failed with a
    restart reason, and their pending notices are queued; pending notices for
    terminal tasks are re-queued when the Router is next live.
-9. Workers inherit their Router's permission: when a Worker starts or resumes,
-   and whenever the Router's sandbox mode or approval policy changes, the plugin
-   copies the Router's effective sandbox mode and matching approval policy
-   (`danger-full-access` → `never`; narrower modes → `ask`) onto the Worker
-   session as durable `source: delegation` events. A full-access Router therefore
-   yields full-access Workers that do not ask; narrower Routers keep Worker
-   escalations user-approved.
-10. Worker permission requests are bridged to the owning Router. The plugin
+9. Workers inherit their Router's model selection at dispatch and retry: new
+   Workers use the Router's effective selection, and `super_send` /
+   `super_restore` re-sync it before delivering. By default a Worker that is
+   running keeps its model across a Router model switch, so a rate-limited
+   Worker's retry picks up the Router's new model without mid-turn switching.
+   Each Router has an opt-in `syncWorkerModelWhileRunning` (default `false`);
+   when `true`, a Router `model/selection` event and activation also mirror the
+   selection onto every live Worker, including running ones.
+10. Workers inherit their Router's permission: when a Worker starts or resumes,
+    and whenever the Router's sandbox mode or approval policy changes, the plugin
+    copies the Router's effective sandbox mode and matching approval policy
+    (`danger-full-access` → `never`; narrower modes → `ask`) onto the Worker
+    session as durable `source: delegation` events. A full-access Router therefore
+    yields full-access Workers that do not ask; narrower Routers keep Worker
+    escalations user-approved.
+11. Worker permission requests are bridged to the owning Router. The plugin
    prepends a global `approval/request` waterfall listener; when the requesting
    agent is a Worker of an active task, it holds the request and sends the
    Router an immediate permission notice. Calling `super_permission` from the

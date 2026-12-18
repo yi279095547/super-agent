@@ -49,6 +49,8 @@ window.__ModuleLoader__.load({
       notifyMode: '通知策略',
       allowDirectExecution: '允许 Router 直接执行任务',
       allowDirectExecutionHint: '默认关闭：Router 只能协调和派发 Worker，执行类工具会被禁用。开启后 Router 可以像普通会话一样直接调用执行工具（适合需要自己动手的小任务）；建议仍把长任务交给 Worker。',
+      syncWorkerModelWhileRunning: 'Router 切换模型时，运行中的 Worker 也立即切换',
+      syncWorkerModelWhileRunningHint: '默认关闭：Worker 只在新派发或重试（发送新指令 / 恢复任务）时同步 Router 当前模型，运行中的 Worker 不会中途切模型。开启后 Router 一换模型，所有活跃 Worker（包括正在执行的）会立即使用新模型。',
       notifyAll: '所有任务结束都通知',
       notifyAttention: '仅在需要关注时通知',
       notifySilent: '静默（不通知）',
@@ -148,6 +150,8 @@ window.__ModuleLoader__.load({
       notifyMode: 'Notification policy',
       allowDirectExecution: 'Allow Router to execute tasks directly',
       allowDirectExecutionHint: 'Off by default: the Router may only coordinate and dispatch Workers, and execution tools are disabled. When enabled, the Router can call execution tools like an ordinary session (useful for small tasks it should handle itself); long-running work should still go to Workers.',
+      syncWorkerModelWhileRunning: 'Switch running Workers when the Router changes model',
+      syncWorkerModelWhileRunningHint: 'Off by default: Workers sync the Router current model only when newly dispatched or retried (a new instruction or restoring a task); a running Worker keeps its model. When enabled, every live Worker (including running ones) switches immediately when the Router changes model.',
       notifyAll: 'Notify after every task',
       notifyAttention: 'Notify only when attention is needed',
       notifySilent: 'Silent (never notify)',
@@ -247,7 +251,7 @@ window.__ModuleLoader__.load({
     }
 
     function emptyDraft() {
-      return { routerId: randomRouterId(), name: '', scope: '', instructions: '', notifyMode: 'all', allowDirectExecution: false };
+      return { routerId: randomRouterId(), name: '', scope: '', instructions: '', notifyMode: 'all', allowDirectExecution: false, syncWorkerModelWhileRunning: false };
     }
 
     function draftFromRouter(router) {
@@ -259,6 +263,7 @@ window.__ModuleLoader__.load({
         notifyMode: router && router.notifyPolicy && NOTIFY_MODES.indexOf(router.notifyPolicy.mode) !== -1
           ? router.notifyPolicy.mode : 'all',
         allowDirectExecution: router && router.allowDirectExecution === true,
+        syncWorkerModelWhileRunning: router && router.syncWorkerModelWhileRunning === true,
       };
     }
 
@@ -269,6 +274,7 @@ window.__ModuleLoader__.load({
         instructions: typeof draft.instructions === 'string' ? draft.instructions : '',
         notifyMode: NOTIFY_MODES.indexOf(draft.notifyMode) !== -1 ? draft.notifyMode : 'all',
         allowDirectExecution: draft.allowDirectExecution === true,
+        syncWorkerModelWhileRunning: draft.syncWorkerModelWhileRunning === true,
       };
       if (includeRouterId) payload.routerId = typeof draft.routerId === 'string' ? draft.routerId.trim() : '';
       return payload;
@@ -679,7 +685,18 @@ window.__ModuleLoader__.load({
               },
             }),
             h('span', null, t('allowDirectExecution'))),
-          h('p', { className: 'dsh-sa-hint' }, t('allowDirectExecutionHint'))));
+          h('p', { className: 'dsh-sa-hint' }, t('allowDirectExecutionHint'))),
+        h('div', { className: 'dsh-sa-field' },
+          h('label', { className: 'dsh-sa-check', htmlFor: 'dsh-sa-sync-running' },
+            h('input', {
+              id: 'dsh-sa-sync-running', type: 'checkbox',
+              checked: draft.syncWorkerModelWhileRunning === true,
+              onChange: function (event) {
+                setDraft(Object.assign({}, draft, { syncWorkerModelWhileRunning: event.target.checked === true }));
+              },
+            }),
+            h('span', null, t('syncWorkerModelWhileRunning'))),
+          h('p', { className: 'dsh-sa-hint' }, t('syncWorkerModelWhileRunningHint'))));
     }
 
     /* ── settings page ────────────────────────────────────── */

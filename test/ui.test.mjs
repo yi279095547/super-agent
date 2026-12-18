@@ -247,6 +247,9 @@ test('normalizeRouterPatch validates notify policy and debounce', () => {
   })
   assert.deepEqual(normalizeRouterPatch({ allowDirectExecution: true }), { allowDirectExecution: true })
   assert.deepEqual(normalizeRouterPatch({ allowDirectExecution: false }), { allowDirectExecution: false })
+  assert.deepEqual(normalizeRouterPatch({ syncWorkerModelWhileRunning: true }), { syncWorkerModelWhileRunning: true })
+  assert.deepEqual(normalizeRouterPatch({ syncWorkerModelWhileRunning: false }), { syncWorkerModelWhileRunning: false })
+  assert.throws(() => normalizeRouterPatch({ syncWorkerModelWhileRunning: 'yes' }), /syncWorkerModelWhileRunning/)
   assert.deepEqual(normalizeRouterPatch({}), {})
   assert.throws(() => normalizeRouterPatch({ allowDirectExecution: 'yes' }), /allowDirectExecution/)
   assert.throws(() => normalizeRouterPatch({ notifyMode: 'sometimes' }), /notifyMode/)
@@ -308,11 +311,18 @@ test('registerRoutes registers authenticated fetch routes and serves router JSON
     const patchedBody = await response.json()
     assert.equal(patchedBody.router.notifyPolicy.mode, 'silent')
     assert.equal(patchedBody.router.allowDirectExecution, true)
+    assert.equal(patchedBody.router.syncWorkerModelWhileRunning, false)
     response = await create.fetch(new Request('http://x/api/super-agent/router', {
-      method: 'PATCH', body: JSON.stringify({ routerId: 'work', allowDirectExecution: false }),
+      method: 'PATCH', body: JSON.stringify({ routerId: 'work', allowDirectExecution: false, syncWorkerModelWhileRunning: true }),
     }))
     assert.equal(response.status, 200)
-    assert.equal((await response.json()).router.allowDirectExecution, false)
+    const patchedSync = await response.json()
+    assert.equal(patchedSync.router.allowDirectExecution, false)
+    assert.equal(patchedSync.router.syncWorkerModelWhileRunning, true)
+    response = await create.fetch(new Request('http://x/api/super-agent/router', {
+      method: 'PATCH', body: JSON.stringify({ routerId: 'work', syncWorkerModelWhileRunning: 'yes' }),
+    }))
+    assert.equal(response.status, 400)
     response = await create.fetch(new Request('http://x/api/super-agent/router', {
       method: 'PATCH', body: JSON.stringify({ routerId: 'work', allowDirectExecution: 'yes' }),
     }))
@@ -462,12 +472,18 @@ test('client plugin registers a session menu entry and a settings section', asyn
   assert.match(firstId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
   assert.deepEqual(plugin._internal.payloadFromDraft({
     routerId: ' work ', name: ' Named ', scope: 's', instructions: 'i', notifyMode: 'silent',
-    allowDirectExecution: true,
+    allowDirectExecution: true, syncWorkerModelWhileRunning: true,
   }, true), {
-    routerId: 'work', name: 'Named', scope: 's', instructions: 'i', notifyMode: 'silent', allowDirectExecution: true,
+    routerId: 'work', name: 'Named', scope: 's', instructions: 'i', notifyMode: 'silent',
+    allowDirectExecution: true, syncWorkerModelWhileRunning: true,
   })
   // The direct-execution flag defaults to false and round-trips from the record.
   assert.equal(plugin._internal.emptyDraft().allowDirectExecution, false)
+  // Live model switching is off by default and round-trips from the record.
+  assert.equal(plugin._internal.emptyDraft().syncWorkerModelWhileRunning, false)
+  assert.equal(plugin._internal.draftFromRouter({}).syncWorkerModelWhileRunning, false)
+  assert.equal(plugin._internal.draftFromRouter({ syncWorkerModelWhileRunning: true }).syncWorkerModelWhileRunning, true)
+  assert.equal(plugin._internal.payloadFromDraft({ name: 'x' }, false).syncWorkerModelWhileRunning, false)
   assert.equal(plugin._internal.draftFromRouter({ notifyPolicy: { mode: 'silent' } }).notifyMode, 'silent')
   assert.equal(plugin._internal.draftFromRouter({}).allowDirectExecution, false)
   assert.equal(plugin._internal.draftFromRouter({ allowDirectExecution: true }).allowDirectExecution, true)
